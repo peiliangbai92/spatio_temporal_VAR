@@ -1,10 +1,11 @@
 ## refit.R ------------------------------------------------------------------
 ## Least-squares refitting on a selected support.
 ##
-## Penalised estimators shrink the coefficients that they select.  To separate
-## the selection from the shrinkage, stvar_fit() also returns a least-squares
-## fit: the unpenalised fit is computed for every support on the path, and the
-## BIC of the refitted models chooses among them.
+## Every l1-type estimator shrinks the coefficients it selects.  To separate
+## what a method selects from how much it shrinks, each path-based estimator in
+## this repository can also report a least-squares refit: for the support of
+## every model on the path the unpenalized fit is computed, and the BIC of the
+## refitted models chooses among them.
 ## ---------------------------------------------------------------------------
 
 #' Least squares on a given support
@@ -12,7 +13,7 @@
 #' Equation by equation, regresses each response on the predictors marked in
 #' `support` and leaves the other coefficients at zero.
 #'
-#' @param gram output of `precompute_grams()`.
+#' @param gram output of [precompute_grams()].
 #' @param support logical matrix with one row per response and one column per
 #'   predictor, i.e. of the same shape as the stacked coefficient matrix.
 #' @param max_frac supports with an equation of more than `max_frac * T`

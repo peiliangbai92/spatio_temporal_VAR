@@ -1,13 +1,15 @@
-## utils.R ------------------------------------------------------------------
-## Block matrices, the factors of the blocks, and the design matrices.
+## utils.R -------------------------------------------------------------------
+## Low-level helpers shared by the estimator, the competitors and the
+## simulation harness.
 ##
-## Notation as in the paper:
-##   m  = number of variables,  p = number of locations,
-##   T  = number of time points, so the stacked VAR has dimension m * p;
+## Notation follows the paper:
+##   m  = number of variables,  p = number of spatial locations,
+##   T  = number of time points, so the stacked VAR has dimension q = m * p.
 ##   mx = number of block columns of the design, m times the number of lags;
+##        mx = m for a VAR(1).
 ##   B  = m x mx array of p x p blocks; B[[i, j]] is the transition block from
 ##        variable j to variable i.  With more than one lag the columns
-##        1..m hold lag 1, the columns m + 1..2m hold lag 2, and so on;
+##        1..m hold lag 1, the columns m + 1..2m hold lag 2, and so on.
 ##   W  = p x p spatial penalty weights, N(C) = sum(abs(W * C)).
 ## ---------------------------------------------------------------------------
 
@@ -66,7 +68,7 @@ matrix_to_blocks <- function(M, m, p, mx = ncol(M) %/% p) {
   blocks
 }
 
-#' Assemble B from the factorised parameters
+#' Assemble B from the factorized parameters
 #'
 #' Builds the `m x mx` array of blocks `B[[i, j]] = Gamma[i, j] * Theta[[i, j]]`.
 #'
@@ -104,7 +106,7 @@ block_wnorm <- function(B, W) {
 
 #' Balanced split of the transition blocks
 #'
-#' Among all factorisations `B_ij = gamma_ij Theta_ij` of a fixed `B`, the
+#' Among all factorizations `B_ij = gamma_ij Theta_ij` of a fixed `B`, the
 #' penalty `lambda ||Gamma||_1 + mu sum_ij N(Theta_ij)` is smallest at
 #' `gamma_ij = sqrt(mu N(B_ij) / lambda)`, where it equals
 #' `kappa sum_ij sqrt(N(B_ij))` with `kappa = 2 sqrt(lambda mu)`.  A zero block
@@ -113,8 +115,8 @@ block_wnorm <- function(B, W) {
 #' @param B `m x mx` list matrix of `p x p` blocks.
 #' @param W `p x p` spatial weights.
 #' @param ratio the ratio `mu / lambda`.  The default of one corresponds to
-#'   `lambda = mu = kappa / 2`, which is what `theta_step()` and
-#'   `gamma_step()` use.
+#'   `lambda = mu = kappa / 2`, which is what [theta_step()] and
+#'   [gamma_step()] use.
 #' @return a list with the matrix `Gamma` and the list matrix `Theta`.
 balance_split <- function(B, W, ratio = 1) {
   Gamma <- sqrt(ratio * block_wnorm(B, W))
@@ -148,7 +150,7 @@ spectral_radius <- function(M) {
   max(Mod(eigen(M, only.values = TRUE)$values))
 }
 
-#' Identifiable parameterisation of the transition blocks
+#' Identifiable parameterization of the transition blocks
 #'
 #' The product `B_ij = gamma_ij * Theta_ij` is invariant to the rescaling
 #' `(gamma, Theta) -> (c * gamma, Theta / c)` for any `c != 0`.  The
@@ -158,9 +160,9 @@ spectral_radius <- function(M) {
 #' thus carried by `Theta_ij`.
 #'
 #' The conversion is applied to *report* estimates.  It is not applied inside
-#' the alternating search, which uses the balanced split of `balance_split()`:
+#' the alternating search, which uses the balanced split of [balance_split()]:
 #' the penalty is not scale invariant, and the balanced split is the one that
-#' minimises it for given blocks.
+#' minimizes it for given blocks.
 #'
 #' @param Gamma `m x mx` matrix.
 #' @param Theta `m x mx` list matrix of `p x p` matrices.
@@ -192,8 +194,13 @@ normalize_identifiability <- function(Gamma, Theta, tol = 1e-10) {
 #'   of `mx = m L` matrices of the same size, and the dimensions `T = n - L`,
 #'   `m`, `p`, `mx` and `lag`.  `Y[[i]]` has rows `X_t^i` for
 #'   `t = L + 1, ..., n`; `Xd[[(l - 1) m + j]]` has rows `X_{t-l}^j` for the
-#'   same `t`, so the lag-1 blocks of all variables come first.
+#'   same `t`, so the lag-1 blocks of all variables come first.  For one lag
+#'   these are the matrices written Y_i and X_j (calligraphic) in the paper.
 make_design <- function(X_list, lag = 1) {
+  if (length(unique(lapply(X_list, dim))) != 1L) {
+    stop("the matrices of all variables must have the same size")
+  }
+  if (any(vapply(X_list, anyNA, NA))) stop("the data must not have missing values")
   lag <- as.integer(lag)
   m <- length(X_list)
   n_all <- nrow(X_list[[1]])
@@ -214,9 +221,19 @@ make_design <- function(X_list, lag = 1) {
 
 #' Flatten the per-variable design lists into stacked matrices
 #'
-#' @param design output of `make_design()`.
+#' @param design output of [make_design()].
 #' @return list with `Y` (`T x mp`) and `X` (`T x (mx p)`), with block `j`
 #'   occupying columns `((j - 1) * p + 1):(j * p)`.
 stack_design <- function(design) {
   list(Y = do.call(cbind, design$Y), X = do.call(cbind, design$Xd))
+}
+
+## Passes an estimate on a tuning path to the function in the option
+## `stVAR.on_fit`, if there is one.  The simulation study records the smallest
+## error on the path in this way.  The value of the function is ignored, so it
+## cannot influence the estimates.
+report_fit <- function(Bmat) {
+  f <- getOption("stVAR.on_fit")
+  if (is.function(f)) f(Bmat)
+  invisible(NULL)
 }

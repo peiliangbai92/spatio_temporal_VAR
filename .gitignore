@@ -2,3 +2,8 @@
 .RData
 .Rproj.user/
 .DS_Store
+
+# output of the simulation study
+simulations/results/
+simulations/tables/
+simulations/figures/

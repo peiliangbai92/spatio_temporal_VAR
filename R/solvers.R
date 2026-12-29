@@ -1,23 +1,25 @@
 ## solvers.R ----------------------------------------------------------------
-## The two convex subproblems of the alternating search: the update of Gamma
-## with the spatial blocks held fixed, and the update of the spatial blocks with
-## Gamma held fixed.
+## Solvers for the two convex subproblems of the alternating search: the
+## update of Gamma with the spatial blocks held fixed, and the update of the
+## spatial blocks with Gamma held fixed.
 ##
-## Both are weighted lassos in Gram form, for which there are two solvers:
-##   * "cd"    the default: an active-set method that solves one linear system
-##             per step and ends at the exact minimiser, with cyclic coordinate
-##             descent as a safeguard against numerical breakdown;
-##   * "admm"  the ADMM updates that are given in the Supplement of the paper.
+## Both subproblems are small weighted lassos in Gram form.  Two
+## interchangeable solvers are provided for them:
+##   * "cd"   -- the default.  An active-set method that solves one linear
+##               system per step and ends at the exact minimizer, with cyclic
+##               coordinate descent as a safeguard against numerical breakdown.
+##   * "admm" -- the scaled-form ADMM updates stated in the Supplement of the
+##               paper, kept so that the default can be checked against them.
 ##
-## For the response variable i the loss is
+## The implementation uses that the loss separates.  For response variable i it is
 ##
 ##   || Y_i - sum_j gamma_ij X_j Theta_ij' ||_F^2
-##       = sum_{s=1}^{p} || Y_i[, s] - sum_j gamma_ij X_j Theta_ij[s, ] ||_2^2,
+##       = sum_{s=1}^{p} || Y_i[, s] - sum_j gamma_ij X_j Theta_ij[s, ] ||_2^2 .
 ##
-## so for fixed Gamma the problem in Theta separates over the mp pairs (i, s).
-## Each part is a weighted lasso with T observations and mx |N(s)| coefficients,
-## where N(s) is the set of admissible neighbours of location s and mx is the
-## number of variables times the number of lags.
+## For fixed Gamma the Theta-subproblem therefore separates over the mp pairs
+## (i, s).  Each part is a weighted lasso with T observations and mx * |N(s)|
+## free coefficients, where N(s) is the set of admissible neighbors of location s
+## and mx the number of block columns (m times the number of lags).
 ## ---------------------------------------------------------------------------
 
 #' Precompute the cross-product matrices used by every block update
@@ -25,7 +27,7 @@
 #' `XtX` and `XtY` do not depend on the parameters, so they are formed once
 #' and reused across all iterations and across the whole tuning grid.
 #'
-#' @param design output of `make_design()`.
+#' @param design output of [make_design()].
 #' @return a list with `XtX` (`(mx p) x (mx p)`), `XtY` (`(mx p) x mp`),
 #'   `YtY_diag` (length `mp`), and the dimensions `T`, `m`, `mx` and `p`.
 precompute_grams <- function(design) {
@@ -49,10 +51,10 @@ nonzero_blocks <- function(blocks) {
 ##   min_b (1/T)(b' G b - 2 b' c) + sum_k pen_k |b_k|,
 ## where `pen` holds coordinate-specific penalties (tuning parameter times
 ## spatial weight); `Inf` excludes a coordinate.  With thresh_k = pen_k T / 2
-## and g = c - G b, b is a minimiser exactly when
+## and g = c - G b, b is a minimizer exactly when
 ##   g_k = thresh_k sign(b_k)  if b_k != 0,    |g_k| <= thresh_k  if b_k = 0.
 ##
-## The active-set method below returns the exact minimiser.  From a warm start
+## The active-set method below returns the exact minimizer.  From a warm start
 ## with the right active set it needs a single linear solve, which is the usual
 ## case inside the alternating search.  Coordinate descent, with its controls
 ## `max_iter`, `tol` and `max_sweeps`, is used only if that method gives up.
@@ -88,7 +90,7 @@ cd_quadratic <- function(G, c_vec, pen, Tn, b0 = NULL, max_iter = 200,
 ## Processing Systems 19.  It keeps a set A of coordinates with signs s and
 ## alternates between two operations.
 ##
-## (1) Minimise over the coordinates in A for the given signs, i.e. solve
+## (1) Minimize over the coordinates in A for the given signs, i.e. solve
 ##       G_AA y = c_A - thresh_A s_A.
 ##     If every y_k has the sign s_k, then y is accepted.  Otherwise the
 ##     coordinates with a wrong sign are set to zero and leave A, provided this
@@ -96,7 +98,7 @@ cd_quadratic <- function(G, c_vec, pen, Tn, b0 = NULL, max_iter = 200,
 ##     coordinate reaches zero, and that coordinate leaves A.
 ## (2) When y has been accepted, the coordinates outside A that violate their
 ##     optimality condition enter at zero, with the sign of g.  If there are
-##     none, the minimiser has been found.
+##     none, the minimizer has been found.
 ##
 ## Each accepted y has a lower objective than the one before, so that no pair
 ## (A, s) is accepted twice and the number of steps is finite.
@@ -264,10 +266,10 @@ cd_active_set <- function(G, c_vec, thresh, b, diagG, slack, max_iter, tol,
 #' Solves, for each response variable `i` independently,
 #' `min (1/T) || Y_i - sum_j gamma_ij X_j Theta_ij' ||_F^2 + lambda ||gamma_i||_1`.
 #' A zero block `Theta_ij` has a vanishing design column, so its `gamma_ij` is
-#' zero in every minimiser of the penalised problem; only the nonzero blocks
+#' zero in every minimizer of the penalized problem; only the nonzero blocks
 #' enter the computation.
 #'
-#' @param gram output of `precompute_grams()`.
+#' @param gram output of [precompute_grams()].
 #' @param Theta current `m x mx` list matrix of spatial blocks.
 #' @param lambda penalty on `Gamma`.
 #' @param Gamma0 warm start.
@@ -312,8 +314,9 @@ gamma_update <- function(gram, Theta, lambda, Gamma0 = NULL,
   Gamma
 }
 
-## Scaled-form ADMM for min (1/T)(b'Gb - 2b'c) + sum_k pen_k |b_k|, with the
-## residual-balancing rule for the step size rho.
+## Scaled-form ADMM for min (1/T)(b'Gb - 2b'c) + sum_k pen_k |b_k|, the common form
+## of both subproblems in the Supplement of the paper, written with the Gram
+## matrix G and with the residual-balancing rule for the step size rho.
 admm_quadratic <- function(G, c_vec, pen, Tn, rho = 1, b0 = NULL,
                            max_iter = 1000, tol = 1e-7, alpha = 10) {
   n <- length(c_vec)
@@ -348,15 +351,16 @@ admm_quadratic <- function(G, c_vec, pen, Tn, rho = 1, b0 = NULL,
 #' the exact separation over `(i, s)` described at the top of this file.
 #'
 #' Setting `Gamma` to a matrix of ones turns this routine into the
-#' graph-restricted weighted Lasso, which is the convex start of the search.
+#' graph-restricted weighted-lasso VAR estimator, which is used both as the
+#' convex start and as a competitor (see `R/competitors.R`).
 #'
-#' @param gram output of `precompute_grams()`.
+#' @param gram output of [precompute_grams()].
 #' @param Gamma current `m x mx` matrix.
 #' @param Omega `p x p` 0/1 admissible-edge indicator.
 #' @param W `p x p` spatial weights.
 #' @param mu penalty on the spatial blocks.
 #' @param Theta0 warm start (`m x mx` list matrix).
-#' @param nbrs optional precomputed `neighbour_list()` of `Omega`.
+#' @param nbrs optional precomputed [neighbour_list()] of `Omega`.
 #' @param solver `"cd"` (exact active-set method) or `"admm"`.
 #' @param rho ADMM step size (ignored by `"cd"`).
 #' @param retain_inactive if `TRUE`, blocks whose `gamma_ij` is exactly zero
@@ -364,7 +368,7 @@ admm_quadratic <- function(G, c_vec, pen, Tn, rho = 1, b0 = NULL,
 #'   is degenerate for such blocks because their design columns vanish.  The
 #'   alternating search uses `FALSE`, under which a block that has become zero
 #'   stays zero.
-#' @param cache optional output of `build_theta_cache()`; supplying it avoids
+#' @param cache optional output of [build_theta_cache()]; supplying it avoids
 #'   re-extracting the same Gram submatrices at every iteration and at every
 #'   point of the tuning grid.
 #' @param max_iter,tol controls of the iterative solvers.
@@ -434,9 +438,9 @@ theta_update <- function(gram, Gamma, Omega, W, mu, Theta0 = NULL, nbrs = NULL,
 #' it is extracted once.  Memory is `sum_s (mx |N(s)|)^2`, which for a sparse
 #' spatial graph is a small multiple of `p mx^2` times the squared mean degree.
 #'
-#' @param gram output of `precompute_grams()`.
-#' @param nbrs output of `neighbour_list()`.
-#' @return a length-`p` list; element `s` holds `ns` (the neighbourhood), `G`
+#' @param gram output of [precompute_grams()].
+#' @param nbrs output of [neighbour_list()].
+#' @return a length-`p` list; element `s` holds `ns` (the neighborhood), `G`
 #'   (the Gram submatrix) and `C` (an `mx|N(s)| x m` matrix whose column `i` is
 #'   the cross-product of those predictors with response `(i, s)`).
 build_theta_cache <- function(gram, nbrs) {
