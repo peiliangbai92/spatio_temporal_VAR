@@ -69,7 +69,7 @@ as well as the computing time and the true and the estimated coefficients
 the true matrix, `F1_pairs` and `F1_coef` evaluate the selection of the variable
 pairs and of the single coefficients, and `forecast` is the mean squared error of
 one-step forecasts for 100 new time points divided by that of the forecast zero.
-A data set with 400 series (design A.4) takes about two minutes; the designs with
+A data set with 400 series (design A.4) takes about one minute; the designs with
 800 and 1200 series take considerably longer.
 
 ## Use with other data
